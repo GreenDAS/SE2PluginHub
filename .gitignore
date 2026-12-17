@@ -1,0 +1,22 @@
+# Your own ticks and folder; made by the hub on your PC, never shared.
+PluginHub-settings.json
+
+# Backups, build output and release zips (the zip goes on the GitHub Release, not in the repo)
+*.bak
+dist/
+*.zip
+__pycache__/
+*.pyc
+
+# Editor and dev-only files (not needed to use the hub)
+.vscode/
+.vs/
+*.code-workspace
+
+# Notes are working files: keep every Markdown file out of the repo except README.md,
+# which GitHub shows on the repo page. Notes for users are .txt.
+*.md
+!README.md
+
+# Old local notes, replaced by README.md (the release zip ships it as README.txt)
+PluginHub-README.txt

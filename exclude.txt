@@ -1,0 +1,42 @@
+# SE2 Plugin Hub - exclude list
+#
+# DLL files listed here are never shown as plugins. One pattern per line.
+# * matches anything, ? matches one character, upper/lower case does not matter.
+# A line ending in / is a FOLDER: folders with that name are skipped entirely.
+# Lines starting with # are comments. Save the file, then press "Rescan" in the hub.
+
+# --- Support libraries that ship next to plugins (not plugins themselves) ---
+0Harmony.dll
+Harmony*.dll
+Lib.Harmony*.dll
+SE2Core*.dll
+Mono.Cecil*.dll
+MonoMod*.dll
+Newtonsoft.Json*.dll
+ImGui*.dll
+
+# --- .NET runtime / framework files ---
+System.*.dll
+Microsoft.*.dll
+netstandard.dll
+mscorlib.dll
+WindowsBase.dll
+
+# --- Game files (never pass these to -plugins:) ---
+SpaceEngineers*.dll
+VRage*.dll
+Keen*.dll
+Havok*.dll
+Avalonia*.dll
+SkiaSharp*.dll
+HarfBuzzSharp*.dll
+Steamworks*.dll
+
+# --- Folders that only hold build leftovers, backups or tools ---
+obj/
+.git/
+.vs/
+.vscode/
+node_modules/
+packages/
+_*/
