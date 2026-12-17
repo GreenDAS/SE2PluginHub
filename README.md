@@ -32,7 +32,6 @@ My SE2 Plugins\
     PluginHub.pyw
     README.txt
     exclude.txt
-    load-first.txt
     GreensUtil\GreensUtil.dll
     GimmeThrustMP\GimmeThrustMP.dll   (+ 0Harmony.dll)
 ```
@@ -48,9 +47,11 @@ My SE2 Plugins\
 
 Inside each section, plugins are grouped by the game version they were built for (from the built-for.txt in their release zip). To stop using plugins, clear the Launch Options box in Steam.
 
-## Load order (load-first.txt)
+## Load order (priority numbers)
 
-The game loads plugins left to right in the launch line. Plugins named in load-first.txt go at the start, in the order listed. By default that is GreensUtil.dll, the shared helper my other plugins need. Press "Edit load order" to change it.
+The game loads plugins left to right in the launch line, so the order matters when one plugin needs another. Each plugin has a number box next to it, from 0 to 256: **the lower the number, the earlier it loads**. 0 loads first, 256 loads last, and plugins with the same number go in A-Z order. Type a number or use the arrows; the launch lines update straight away. Press Rescan to re-sort the list itself.
+
+GreensUtil.dll, the shared helper my other plugins need, starts at 0 so it always loads first. Every other plugin starts at 128. Your numbers are remembered.
 
 ## The exclude list (exclude.txt)
 

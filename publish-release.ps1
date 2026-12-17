@@ -14,7 +14,7 @@
 # What it does:
 #   1. Collects only what a user needs in a temporary folder:
 #        PluginHub.pyw, PluginHub.cmd   the hub and its double-click starter
-#        exclude.txt, load-first.txt    the default lists (the hub remakes them if deleted)
+#        exclude.txt                    the default exclude list (the hub remakes it if deleted)
 #        README.txt                     this repo's README as plain text, including the safety
 #                                       warning (users may have nothing that shows Markdown)
 #        LICENSE.txt                    the MIT licence
@@ -33,7 +33,7 @@ $ErrorActionPreference = "Stop"
 $repo = $PSScriptRoot
 $name = "SE2PluginHub"
 $owner = "GreenDAS"
-$files = @("PluginHub.pyw", "PluginHub.cmd", "exclude.txt", "load-first.txt")
+$files = @("PluginHub.pyw", "PluginHub.cmd", "exclude.txt")
 
 # Notes in the zip are plain .txt files. This turns README.md into readable plain text: headings
 # get an underline, links become "text (address)", and Markdown marks (**, `, code fences) are dropped.

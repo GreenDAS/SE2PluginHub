@@ -1,8 +1,0 @@
-# SE2 Plugin Hub - load first
-#
-# Plugin DLLs listed here go at the START of the launch line, top line first.
-# Use it for shared helper plugins that other plugins need, such as greensutil.
-# One DLL file name per line, upper/lower case does not matter.
-# Lines starting with # are comments. Save the file, then press "Rescan" in the hub.
-
-GreensUtil.dll

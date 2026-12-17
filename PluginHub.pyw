@@ -26,9 +26,11 @@
 # the version of the game folder the plugin's project builds against
 # (Game2Dir.local.props next to its .csproj).
 #
-# Load order: DLLs named in load-first.txt (GreensUtil.dll by default) are put
-# at the START of each launch line, in the order listed there, so shared helper
-# plugins load before the plugins that use them. Everything else follows.
+# Load order: every plugin has a priority number box (0 to 256). The game loads
+# plugins left to right, so the launch line lists them lowest number first:
+# 0 loads first, 256 loads last. Plugins with the same number keep A-Z order.
+# GreensUtil.dll starts at 0, because the plugins that use it need it loaded
+# first; every other plugin starts at 128. Your numbers are remembered.
 #
 # Uses only the Python standard library (tkinter comes with Python on Windows).
 # Written to run on Python 3.8 and newer.
@@ -57,10 +59,17 @@ EXCLUDE_FILE = os.path.join(HUB_DIR, "exclude.txt")
 # Plain JSON; safe to delete (you just lose your ticks).
 SETTINGS_FILE = os.path.join(HUB_DIR, "PluginHub-settings.json")
 
-# Editable list of plugin DLL names that must come first in a launch line, in
-# order (see DEFAULT_LOAD_FIRST_TEXT). Shared helper plugins such as greensutil
-# go here, so they are loaded before the plugins that use them.
+# Older hub versions set the load order with this text file. It is no longer
+# made or needed: if one is still there, the plugins named in it start with
+# priorities 0, 1, 2... (in its order) until you change their number boxes.
 LOAD_FIRST_FILE = os.path.join(HUB_DIR, "load-first.txt")
+
+# Load priority: lower number = earlier in the launch line = loaded first.
+PRIORITY_MIN = 0
+PRIORITY_MAX = 256
+DEFAULT_PRIORITY = 128
+# Starting priority for known shared helper plugins (lower-case DLL name).
+DEFAULT_PRIORITIES = {"greensutil.dll": 0}
 
 # Section names, in one place so they are easy to change.
 # MAIN = the normal Steam game; PLAYTEST = the separate multiplayer playtest app.
@@ -116,17 +125,6 @@ packages/
 _*/
 """
 
-# Written to load-first.txt the first time the hub runs (or if the file is missing).
-DEFAULT_LOAD_FIRST_TEXT = """\
-# SE2 Plugin Hub - load first
-#
-# Plugin DLLs listed here go at the START of the launch line, top line first.
-# Use it for shared helper plugins that other plugins need, such as greensutil.
-# One DLL file name per line, upper/lower case does not matter.
-# Lines starting with # are comments. Save the file, then press "Rescan" in the hub.
-
-GreensUtil.dll
-"""
 
 # -----------------------------------------------------------------------------
 # Where a DLL was found decides which copy wins when the same plugin turns up
@@ -176,22 +174,15 @@ def load_exclude_patterns():
     return files, folders
 
 
-def load_first_names():
-    """Read load-first.txt and return the DLL names in it, lower case, in order.
+def old_load_first_names():
+    """Plugin names from an old load-first.txt, lower case, in order ([] if none).
 
-    Creates load-first.txt with the defaults if it does not exist yet.
-    """
-    if not os.path.isfile(LOAD_FIRST_FILE):
-        try:
-            with open(LOAD_FIRST_FILE, "w", encoding="utf-8") as f:
-                f.write(DEFAULT_LOAD_FIRST_TEXT)
-        except OSError:
-            pass  # read-only folder: fall back to the built-in defaults below
+    Only used to pick starting priorities for people updating from an older hub."""
     try:
         with open(LOAD_FIRST_FILE, "r", encoding="utf-8-sig") as f:
             lines = f.read().splitlines()
     except OSError:
-        lines = DEFAULT_LOAD_FIRST_TEXT.splitlines()
+        return []
     names = []
     for raw in lines:
         line = raw.strip()
@@ -200,12 +191,25 @@ def load_first_names():
     return names
 
 
-def order_for_loading(plugins, first_names):
-    """Plugins listed in load-first.txt first (in that file's order), then the rest
-    in their usual alphabetical order. Python's sort keeps ties in place."""
-    def key(p):
-        return first_names.index(p.key) if p.key in first_names else len(first_names)
-    return sorted(plugins, key=key)
+def clamp_priority(value):
+    """Turn whatever is in a number box into a whole number from 0 to 256."""
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        return None
+    return max(PRIORITY_MIN, min(PRIORITY_MAX, number))
+
+
+def starting_priority(key, old_names):
+    """Priority for a plugin that has no saved number yet."""
+    if key in old_names:
+        return old_names.index(key)
+    return DEFAULT_PRIORITIES.get(key, DEFAULT_PRIORITY)
+
+
+def order_for_loading(plugins, priorities):
+    """Lowest priority number first; same number = A-Z by file name."""
+    return sorted(plugins, key=lambda p: (priorities.get(p.key, DEFAULT_PRIORITY), p.name.lower()))
 
 
 # Game folder -> version text, so each game folder is only read once per scan.
@@ -448,7 +452,13 @@ class PluginHubApp:
 
         self.plugins = []      # result of the last scan
         self.check_vars = {}   # plugin key -> tk.BooleanVar for its tick box
-        self.first_names = []  # lower-case DLL names from load-first.txt, in order
+        self.priority_vars = {}  # plugin key -> tk.StringVar behind its priority number box
+        # Load priority per plugin (key = lower-case DLL name), 0 = loads first.
+        self.priorities = {}
+        for key, value in dict(self.settings.get("priority", {})).items():
+            number = clamp_priority(value)
+            if number is not None:
+                self.priorities[key] = number
 
         self._build_ui()
         self.rescan()
@@ -467,7 +477,6 @@ class PluginHubApp:
         ttk.Button(top, text="Browse...", command=self.browse).pack(side="left")
         ttk.Button(top, text="Rescan", command=self.rescan).pack(side="left", padx=(4, 0))
         ttk.Button(top, text="Edit exclude list", command=self.open_exclude).pack(side="left", padx=(4, 0))
-        ttk.Button(top, text="Edit load order", command=self.open_load_first).pack(side="left", padx=(4, 0))
 
         # Middle: scrollable list of tick boxes (a Canvas holding a Frame is the
         # standard tkinter way to scroll a list of widgets).
@@ -524,17 +533,10 @@ class PluginHubApp:
         except (AttributeError, OSError) as err:
             messagebox.showinfo("Exclude list", "Edit this file in any text editor:\n%s\n\n(%s)" % (EXCLUDE_FILE, err))
 
-    def open_load_first(self):
-        """Open load-first.txt in the default text editor (creates it first if needed)."""
-        load_first_names()  # makes sure the file exists
-        try:
-            os.startfile(LOAD_FIRST_FILE)
-        except (AttributeError, OSError) as err:
-            messagebox.showinfo("Load order", "Edit this file in any text editor:\n%s\n\n(%s)" % (LOAD_FIRST_FILE, err))
-
     def rescan(self):
         """Look through the folder again and rebuild the tick list."""
         self._remember_ticks()
+        self._remember_priorities()
         # Steam needs full paths, so turn anything typed into an absolute path.
         folder = os.path.abspath(self.folder_var.get().strip() or HUB_DIR)
         self.folder_var.set(folder)
@@ -542,14 +544,18 @@ class PluginHubApp:
             messagebox.showerror("Folder not found", "This folder does not exist:\n" + folder)
             return
         self.plugins, excluded = scan_plugins(folder)
-        self.first_names = load_first_names()
-        # Load-first plugins at the top of each list too, so the list matches the line.
-        self.plugins = order_for_loading(self.plugins, self.first_names)
+        old_names = old_load_first_names()
+        for p in self.plugins:
+            if p.key not in self.priorities:
+                self.priorities[p.key] = starting_priority(p.key, old_names)
+        # The list is shown in load order too (press Rescan to re-sort after changing numbers).
+        self.plugins = order_for_loading(self.plugins, self.priorities)
 
         # Clear the old list.
         for child in self.list_frame.winfo_children():
             child.destroy()
         self.check_vars = {}
+        self.priority_vars = {}
 
         sp = [p for p in self.plugins if not p.multiplayer]
         mp = [p for p in self.plugins if p.multiplayer]
@@ -579,6 +585,9 @@ class PluginHubApp:
             return
 
         # Group by game build, newest first; inside a group keep the load order.
+        # Small header over the number boxes so it is clear what they are.
+        ttk.Label(self.list_frame, text="    Load priority (0 loads first, 256 last)",
+                  foreground="#777").pack(anchor="w")
         versions = sorted({p.built_for for p in plugins}, key=version_sort_key)
         for version in versions:
             group = [p for p in plugins if p.built_for == version]
@@ -589,7 +598,7 @@ class PluginHubApp:
                 self._add_tick(p, folder)
 
     def _add_tick(self, p, folder):
-        """One tick box for one plugin."""
+        """One row for one plugin: its load priority number box, then its tick box."""
         # New plugins start ticked; ones seen before keep their old tick.
         var = tk.BooleanVar(value=self.ticked.get(p.key, True))
         self.check_vars[p.key] = var
@@ -598,10 +607,38 @@ class PluginHubApp:
         label = "%s      %s   (%s, built %s)" % (p.name, where, RANK_LABELS[p.rank], when)
         if p.rank == RANK_DEBUG:
             label += "   - Debug build only"
-        if p.key in self.first_names:
-            label += "   - loads first"
-        ttk.Checkbutton(self.list_frame, text=label, variable=var,
-                        command=self.update_lines).pack(anchor="w", padx=(16, 0))
+        row = ttk.Frame(self.list_frame)
+        row.pack(anchor="w", fill="x", padx=(16, 0))
+
+        # Number box: only whole numbers 0-256 can be typed; the arrows step by 1.
+        prio = tk.StringVar(value=str(self.priorities.get(p.key, DEFAULT_PRIORITY)))
+        self.priority_vars[p.key] = prio
+        allow = (self.root.register(self._priority_typing_ok), "%P")
+        box = ttk.Spinbox(row, from_=PRIORITY_MIN, to=PRIORITY_MAX, increment=1, width=5,
+                          textvariable=prio, validate="key", validatecommand=allow,
+                          command=self._priority_changed)
+        box.pack(side="left", padx=(0, 6))
+        # Typing a number updates the launch line too; leaving an empty box puts the number back.
+        box.bind("<KeyRelease>", lambda e: self._priority_changed())
+        box.bind("<FocusOut>", lambda e, k=p.key: self._tidy_priority_box(k))
+
+        ttk.Checkbutton(row, text=label, variable=var,
+                        command=self.update_lines).pack(side="left", anchor="w")
+
+    def _priority_typing_ok(self, proposed):
+        """Key-by-key check for a priority box: empty (while typing) or a whole number 0-256."""
+        if proposed == "":
+            return True
+        return proposed.isdigit() and len(proposed) <= 3 and int(proposed) <= PRIORITY_MAX
+
+    def _tidy_priority_box(self, key):
+        """When a box loses focus, show the number actually in use (fills an emptied box back in)."""
+        self._remember_priorities()
+        self.priority_vars[key].set(str(self.priorities.get(key, DEFAULT_PRIORITY)))
+
+    def _priority_changed(self):
+        self._remember_priorities()
+        self.update_lines()
 
     def _set_all(self, plugins, value):
         for p in plugins:
@@ -609,10 +646,9 @@ class PluginHubApp:
         self.update_lines()
 
     def update_lines(self):
-        """Rebuild both launch lines from the ticked boxes.
-        self.plugins is already in load order (load-first.txt plugins first)."""
+        """Rebuild both launch lines from the ticked boxes, lowest priority number first."""
         sp, mp = [], []
-        for p in self.plugins:
+        for p in order_for_loading(self.plugins, self.priorities):
             if self.check_vars[p.key].get():
                 (mp if p.multiplayer else sp).append(p.path)
         self._set_text(self.sp_text, build_launch_line(sp) or "(tick at least one %s plugin)" % MAIN_NAME.lower())
@@ -645,9 +681,17 @@ class PluginHubApp:
         for key, var in self.check_vars.items():
             self.ticked[key] = bool(var.get())
 
+    def _remember_priorities(self):
+        for key, var in self.priority_vars.items():
+            number = clamp_priority(var.get())
+            if number is not None:  # an empty box keeps the last good number
+                self.priorities[key] = number
+
     def on_close(self):
         self._remember_ticks()
-        save_settings({"folder": self.folder_var.get(), "ticked": self.ticked})
+        self._remember_priorities()
+        save_settings({"folder": self.folder_var.get(), "ticked": self.ticked,
+                       "priority": self.priorities})
         self.root.destroy()
 
 
